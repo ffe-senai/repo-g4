@@ -14,11 +14,12 @@ export default function InspectionIndicator({ last }) {
       {last && (
         <>
           <div className="g4-inspect-piece">{last.data.pieceId}</div>
-          {quality !== undefined && (
-            <div className="g4-inspect-reason">
-              Qualidade: {quality}% (mínimo {QUALITY_THRESHOLD}%)
-            </div>
-          )}
+          <div className="g4-inspect-reason">
+            {last.data.reason ??
+              (quality !== undefined
+                ? `Qualidade: ${quality}% (mínimo ${QUALITY_THRESHOLD}%)`
+                : 'Qualidade não informada pela telemetria')}
+          </div>
         </>
       )}
     </div>

@@ -3,24 +3,25 @@ import './traceability.css';
 import ManualForm from './components/ManualForm.jsx';
 import HistoryTable from './components/HistoryTable.jsx';
 import InspectionIndicator from './components/InspectionIndicator.jsx';
+import StatsBar from './components/StatsBar.jsx';
 import { useTraceability } from './hooks/useTraceability.js';
 
 const CONNECTION = {
-  CONNECTED: { label: 'Shell conectado', dot: 'ok' },
+  CONNECTED: { label: 'Recebendo telemetria', dot: 'ok' },
   CONNECTING: { label: 'Conectando…', dot: 'warn' },
+  WAITING: { label: 'Aguardando telemetria do Shell', dot: 'warn' },
   DISCONNECTED: { label: 'Desconectado', dot: 'bad' },
-  STALE: { label: 'Sem telemetria recente', dot: 'warn' },
+  STALE: { label: 'Telemetria parada (STALE)', dot: 'bad' },
 };
-const MACHINE_ALERTS = ['ALARM', 'SAFETY_FAULT', 'EMERGENCY'];
 
 /**
- * Módulo G4 (exposto via Module Federation).
- * Lê a tag RFID da telemetria global `smart40:telemetria` (esteira.pecaAtual).
+ * Módulo G4 (exposto via Module Federation como `smart40_g4/Traceability`).
+ * Lê a tag RFID da telemetria global `smart40:telemetria` (esteira.pecaAtual ou ultimaPecaLida).
  * Prop `bus` (opcional): { subscribe(handler) => unsubscribe, publish(event) }.
- * Sem `bus`, funciona sozinho com um barramento local.
+ * Prop `persist` (opcional, padrão true): guarda o histórico no navegador.
  */
-export default function Traceability({ bus }) {
-  const { scans, connection, machine, register } = useTraceability(bus);
+export default function Traceability({ bus, persist = true }) {
+  const { scans, connection, lastTelemetryAt, machineAlert, register, clear } = useTraceability(bus, { persist });
   const [notice, setNotice] = useState(null);
 
   useEffect(() => {
@@ -44,13 +45,7 @@ export default function Traceability({ bus }) {
     return r;
   }
 
-  const conn = connection ? CONNECTION[connection.state] : { label: 'Aguardando Shell', dot: 'warn' };
-  const machineAlert =
-    machine && (machine.emergencyActive || MACHINE_ALERTS.includes(machine.status))
-      ? machine.emergencyActive
-        ? 'Emergência ativa na máquina'
-        : `Máquina em ${machine.status}`
-      : null;
+  const conn = CONNECTION[connection] ?? CONNECTION.WAITING;
 
   return (
     <div className="g4">
@@ -59,26 +54,33 @@ export default function Traceability({ bus }) {
           <h1 className="g4-title">Estação de Rastreabilidade & Qualidade</h1>
           <p className="g4-sub">Grupo 4 • Leitura RFID, lote e inspeção</p>
         </div>
-        <div className="g4-conn">
+        <div className="g4-conn" title={lastTelemetryAt ? `Última telemetria: ${new Date(lastTelemetryAt).toLocaleTimeString('pt-BR')}` : undefined}>
           <span className={`g4-dot g4-dot--${conn.dot}`} />
           {conn.label}
         </div>
       </header>
 
-      {machineAlert && <div className="g4-banner g4-banner--alert">{machineAlert}</div>}
+      {machineAlert && (
+        <div className="g4-banner g4-banner--alert" role="alert">
+          {machineAlert}
+        </div>
+      )}
       {notice && (
         <div role="status" className={`g4-banner ${notice.ok ? 'g4-banner--ok' : 'g4-banner--warn'}`}>
           {notice.text}
         </div>
       )}
 
+      <StatsBar scans={scans} />
+
       <main className="g4-grid">
         <section className="g4-col">
           <InspectionIndicator last={scans[0]} />
           <ManualForm onSubmit={handleRegister} />
+          <p className="g4-sim">Modo simulação: este módulo só lê dados. Nenhum comando é enviado ao CLP, robô ou planta.</p>
         </section>
         <section className="g4-col">
-          <HistoryTable scans={scans} />
+          <HistoryTable scans={scans} onClear={clear} />
         </section>
       </main>
     </div>

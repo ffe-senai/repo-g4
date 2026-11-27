@@ -1,34 +1,41 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createLocalBus } from '../bus.js';
-import { buildScanEvent, extractPiece } from '../events.js';
+import { buildScanEvent, extractPiece, machineAlertFrom } from '../events.js';
+import { appendScan, emptyHistory, loadHistory, saveHistory } from '../history.js';
 
-const MAX_HISTORY = 500;
-const byDateDesc = (a, b) => new Date(b.data.scannedAt) - new Date(a.data.scannedAt);
+// Sem telemetria por mais que isso, o dado é considerado vencido (STALE).
+export const STALE_MS = 3000;
+const MACHINE_ALERTS = ['ALARM', 'SAFETY_FAULT', 'EMERGENCY'];
 
-// Ouve o evento global `smart40:telemetria` (leitura RFID em esteira.pecaAtual)
-// e o barramento do Shell, e mantém o histórico em memória.
-export function useTraceability(externalBus) {
+// Ouve o evento global `smart40:telemetria` (tag RFID em esteira.pecaAtual ou ultimaPecaLida)
+// e o barramento opcional do Shell. O módulo nunca abre WebSocket próprio.
+export function useTraceability(externalBus, { persist = true } = {}) {
   const localBus = useMemo(() => createLocalBus(), []);
   const bus = externalBus ?? localBus;
 
-  const [scans, setScans] = useState([]);
-  const [connection, setConnection] = useState(null);
-  const [machine, setMachine] = useState(null);
-  const seenEvents = useRef(new Set());
-  const lastPieceRef = useRef(null);
+  const [history, setHistory] = useState(() => (persist ? loadHistory() : emptyHistory()));
+  const historyRef = useRef(history);
+  const [busConnection, setBusConnection] = useState(null);
+  const [busMachineAlert, setBusMachineAlert] = useState(null);
+  const [telemetryAlert, setTelemetryAlert] = useState(null);
+  const [lastTelemetryAt, setLastTelemetryAt] = useState(null);
+  const [now, setNow] = useState(() => Date.now());
 
-  // Só registra quando a tag da peça MUDA (a mesma peça parada na esteira não repete).
+  useEffect(() => {
+    if (persist) saveHistory(history);
+  }, [history, persist]);
+
+  // Usa uma ref para decidir na hora se a leitura entra (o formulário precisa da resposta).
   const addScan = useCallback((event) => {
-    const { eventId, data } = event;
-    if (seenEvents.current.has(eventId)) return false;
-    if (data.pieceId === lastPieceRef.current) return false;
-    seenEvents.current.add(eventId);
-    lastPieceRef.current = data.pieceId;
-    setScans((prev) => [event, ...prev].sort(byDateDesc).slice(0, MAX_HISTORY));
-    return true;
+    const outcome = appendScan(historyRef.current, event);
+    if (outcome.added) {
+      historyRef.current = outcome.state;
+      setHistory(outcome.state);
+    }
+    return outcome;
   }, []);
 
-  // Barramento do Shell
+  // Barramento do Shell (opcional)
   useEffect(
     () =>
       bus.subscribe((event) => {
@@ -37,52 +44,79 @@ export function useTraceability(externalBus) {
             addScan(event);
             break;
           case 'connection.state':
-            setConnection(event.data);
+            setBusConnection(event.data);
             break;
-          case 'machine.telemetry':
-            setMachine(event.data);
+          case 'machine.telemetry': {
+            const m = event.data ?? {};
+            setBusMachineAlert(
+              m.emergencyActive
+                ? 'PARADA DE EMERGÊNCIA ATIVADA'
+                : MACHINE_ALERTS.includes(m.status)
+                  ? `Máquina em ${m.status}`
+                  : null,
+            );
             break;
+          }
           default:
         }
       }),
     [bus, addScan],
   );
 
-  // Telemetria global (o Shell abre o WebSocket; nós só escutamos)
+  // Telemetria global distribuída pelo App Shell
   useEffect(() => {
     const onTelemetry = (e) => {
-      const piece = extractPiece(e.detail);
-      if (piece) addScan(buildScanEvent({ ...piece, source: 'gateway' }));
+      try {
+        setLastTelemetryAt(Date.now());
+        setTelemetryAlert(machineAlertFrom(e.detail));
+        const piece = extractPiece(e.detail);
+        if (piece) addScan(buildScanEvent({ ...piece, source: 'telemetria' }));
+      } catch (err) {
+        // Payload inválido é descartado sem derrubar o Shell
+        console.warn('[G4] telemetria ignorada:', err);
+      }
     };
     window.addEventListener('smart40:telemetria', onTelemetry);
     return () => window.removeEventListener('smart40:telemetria', onTelemetry);
   }, [addScan]);
 
-  // Sem Shell (standalone), simula a conexão para o indicador.
+  // Relógio para detectar telemetria vencida
   useEffect(() => {
-    if (externalBus) return;
-    localBus.publish({
-      schemaVersion: '0.1.0',
-      eventId: `local-conn-${Date.now()}`,
-      type: 'connection.state',
-      timestamp: new Date().toISOString(),
-      source: 'mock',
-      data: { state: 'CONNECTED' },
-    });
-  }, [externalBus, localBus]);
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, []);
+
+  let connection = busConnection?.state ?? null;
+  if (!connection) {
+    if (!lastTelemetryAt) connection = 'WAITING';
+    else connection = now - lastTelemetryAt > STALE_MS ? 'STALE' : 'CONNECTED';
+  }
 
   // Leitura simulada (formulário de teste): registra e publica no barramento.
   const register = useCallback(
     (input) => {
       const code = input.code?.trim();
       if (!code) return { ok: false, invalid: true };
-      const event = buildScanEvent({ ...input, code });
-      if (!addScan(event)) return { ok: false, duplicate: true };
+      const event = buildScanEvent({ ...input, code, source: 'simulado' });
+      const { added, reason } = addScan(event);
+      if (!added) return { ok: false, duplicate: reason === 'same-piece' };
       bus.publish(event);
       return { ok: true, event };
     },
     [bus, addScan],
   );
 
-  return { scans, connection, machine, register };
+  const clear = useCallback(() => {
+    historyRef.current = emptyHistory();
+    setHistory(historyRef.current);
+  }, []);
+
+  return {
+    scans: history.scans,
+    connection,
+    lastTelemetryAt,
+    machineAlert: busMachineAlert ?? telemetryAlert,
+    register,
+    clear,
+  };
 }

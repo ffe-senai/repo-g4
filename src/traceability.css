@@ -52,21 +52,14 @@
 .g4-inspect--pending { background: var(--g4-amber); border-color: #b7950b; }
 .g4-inspect--idle .g4-inspect-label { font-size: 1.1rem; color: var(--g4-muted); }
 
-.g4-camera { position: relative; min-height: 220px; display: flex; align-items: center; justify-content: center; margin-bottom: 12px; overflow: hidden; border: 1px solid var(--g4-border); border-radius: 6px; background: #2b2b2b; }
-.g4-reader { width: 100%; }
-.g4-camera-off { position: absolute; color: #cfcfcf; font-size: .85rem; }
-.g4-tag { padding: 2px 8px; border-radius: 4px; font-size: .75rem; font-weight: 700; margin-bottom: 10px; }
-.g4-tag--on { background: var(--industrial-start-green); }
-.g4-tag--off { background: #cfcfcf; border: 1px solid var(--g4-border); }
 
 .g4-form { display: flex; flex-direction: column; gap: 10px; }
 .g4 label { display: flex; flex-direction: column; gap: 4px; font-size: .8rem; font-weight: 600; color: var(--g4-muted); }
-.g4-inline { margin-bottom: 12px; }
 .g4 input, .g4 select { width: 100%; padding: 7px 9px; border: 1px solid var(--g4-border); border-radius: 4px; background: #fff; color: var(--industrial-text-high-contrast); font: inherit; }
 .g4 input:focus-visible, .g4 select:focus-visible, .g4 button:focus-visible { outline: 3px solid var(--industrial-reset-blue); outline-offset: 1px; }
 .g4-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 
-.g4-btn { padding: 9px 12px; border: 1px solid transparent; border-radius: 6px; font: inherit; font-weight: 700; cursor: pointer; color: var(--industrial-text-high-contrast); }
+.g4-btn { padding: 9px 12px; border: 1px solid var(--g4-border); background: #fff; border-radius: 6px; font: inherit; font-weight: 700; cursor: pointer; color: var(--industrial-text-high-contrast); }
 .g4-btn:disabled { opacity: .45; cursor: not-allowed; }
 .g4-btn--primary { background: var(--industrial-start-green); border-color: #1e8449; }
 .g4-btn--blue { background: var(--industrial-reset-blue); border-color: #2471a3; }
@@ -79,7 +72,7 @@
 .g4-table-wrap { overflow-x: auto; }
 .g4-table { width: 100%; border-collapse: collapse; text-align: left; font-size: .85rem; }
 .g4-table th { padding: 8px; background: var(--industrial-siemens-gray); border-bottom: 2px solid var(--g4-border); font-size: .75rem; }
-.g4-table td { padding: 8px; border-bottom: 1px solid #c9c9c9; font-family: ui-monospace, Consolas, monospace; }
+.g4-table td { white-space: nowrap; padding: 8px; border-bottom: 1px solid #c9c9c9; font-family: ui-monospace, Consolas, monospace; }
 .g4-strong { font-weight: 700; }
 .g4-empty { padding: 32px 0; text-align: center; color: var(--g4-muted); }
 
@@ -87,3 +80,22 @@
 .g4-badge--approved { background: var(--industrial-start-green); border-color: #1e8449; }
 .g4-badge--rejected { background: var(--industrial-emergency-red); border-color: #a93226; color: #fff; }
 .g4-badge--pending { background: var(--g4-amber); border-color: #b7950b; }
+
+.g4-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.g4-reason { margin-top: 3px; font-family: system-ui, sans-serif; font-size: .72rem; color: #a93226; }
+.g4-sim { font-size: .78rem; color: var(--g4-muted); padding: 8px 10px; border: 1px dashed var(--g4-border); border-radius: 6px; }
+
+.g4-stats { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin-bottom: 16px; }
+@media (max-width: 700px) { .g4-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.g4-stat { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; background: var(--g4-panel); border: 1px solid var(--g4-border); border-left-width: 5px; border-radius: 6px; }
+.g4-stat--ok { border-left-color: var(--industrial-start-green); }
+.g4-stat--bad { border-left-color: var(--industrial-emergency-red); }
+.g4-stat--warn { border-left-color: var(--g4-amber); }
+.g4-stat-value { font-family: ui-monospace, Consolas, monospace; font-size: 1.35rem; font-weight: 800; }
+.g4-stat-label { font-size: .75rem; font-weight: 600; color: var(--g4-muted); text-transform: uppercase; }
+
+.g4-filters { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+.g4-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.g4-chip { padding: 5px 12px; border: 1px solid var(--g4-border); border-radius: 999px; background: #fff; font: inherit; font-size: .8rem; font-weight: 600; cursor: pointer; color: var(--industrial-text-high-contrast); }
+.g4-chip--on { background: var(--industrial-reset-blue); border-color: #2471a3; color: #fff; }
+.g4 .g4-search { width: 240px; max-width: 100%; }
