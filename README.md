@@ -1,90 +1,134 @@
 # 🏭 SMART 4.0 – Módulo G4: Rastreabilidade (RFID)
 
-Módulo do **Grupo 4** da Estação SMART 4.0. É o inspetor de qualidade da esteira: acompanha a **tag RFID** das peças que passam, registra cada uma no histórico e mostra se foi **aprovada** ou **rejeitada**. Funciona como um **remote de Module Federation**, carregado pelo App Shell do Grupo 1.
+Módulo do **Grupo 4** da Estação SMART 4.0. É o inspetor de qualidade da esteira: acompanha a **tag RFID** das peças que passam, registra cada uma no histórico e mostra se foi **aprovada** ou **rejeitada**. Funciona como **remote de Module Federation**, carregado pelo App Shell do Grupo 1.
+
+> ⚠️ Modo **simulação/leitura**. O módulo não envia nenhum comando ao CLP, ao robô ou à planta.
 
 ---
 
-## 📚 Objetivo do Projeto
+## 📚 Regras do módulo (Sprint 2)
 
-* Registrar uma nova linha no histórico **sempre que a tag da peça mudar** (ex.: `PECA-8831`)
-* Classificar a peça pela **qualidade**: etiqueta **verde (APROVADA)** se for **≥ 80%** e **vermelha (REJEITADA)** se for **< 80%**
-* Evitar duplicatas: a mesma peça parada na esteira não é registrada várias vezes seguidas
-* Manter o histórico **ordenado por data/hora** (mais recentes primeiro)
+* Nova linha no histórico **sempre que o código da peça mudar** (ex.: `PECA-8831`)
+* Etiqueta **verde APROVADA** se qualidade **≥ 80%**, **vermelha REJEITADA** se **< 80%**
+* **Filtro por ID da peça**: a mesma peça parada na esteira não é registrada várias vezes seguidas
+* Histórico **ordenado por data/hora** (mais recentes primeiro)
+* **REJEITADA sempre mostra o motivo**; sem qualidade a peça fica **PENDENTE** (ausência não é zero)
 
 ---
 
 ## 🗺️ Funcionalidades
 
-* 📡 **Leitura RFID pela telemetria:** escuta o evento global `smart40:telemetria` e lê `esteira.pecaAtual`
-* 🚦 **Indicador de inspeção:** painel grande com a última peça, a qualidade e o resultado
-* 📋 **Tabela de histórico:** hora, tag, lote, origem, qualidade e etiqueta colorida
-* 🧪 **Simulador:** formulário para testar sem a máquina e sem o leitor RFID
-* 🔌 **Conexão e máquina:** aviso de emergência, alarme ou falha de segurança
+* 📡 **Leitura RFID pela telemetria:** escuta `smart40:telemetria` (o App Shell abre o WebSocket; o G4 só escuta)
+* 🚦 **Indicador de inspeção** com a última peça, qualidade e motivo
+* 📊 **Contadores:** lidas, aprovadas, rejeitadas, pendentes e % de aprovação
+* 📋 **Histórico:** data/hora, ID RFID, lote, qualidade, resultado, **tempo de ciclo**, **destino** e origem
+* 🔎 **Filtros** por resultado e busca por ID/lote, **exportação CSV** e botão limpar
+* 💾 **Histórico salvo no navegador** (sobrevive ao F5)
+* 🔌 **Estado da conexão:** aguardando, recebendo ou **STALE** (sem telemetria há mais de 3 s)
+* 🚨 **Alerta de PARADA DE EMERGÊNCIA** vindo da telemetria
+* 🧪 **Simulador de leitura** para testar sem máquina e sem leitor RFID
 
 ---
 
-## 📡 Dados e Eventos
+## 📡 Dados que o G4 lê
 
-* **Telemetria global:** `window` → `smart40:telemetria` (o App Shell abre o WebSocket; o módulo só escuta)
-  * Tag RFID: `esteira.pecaAtual` (texto ou objeto com `idPeca`/`rfidTag`)
-  * Qualidade (0 a 100): `qualidade` na peça, ou `esteira.qualidade`
-  * Também aceita `ultimaPecaLida`
-* **Barramento (Module Federation):** consome `traceability.piece-scanned`, `connection.state` e `machine.telemetry`
-* **Publica:** `traceability.piece-scanned` (contrato v0.1.0) com `result` calculado e `quality` extra, a cada leitura simulada
+O módulo aceita os três formatos que existem no projeto:
 
-> ⚠️ Projeto em modo **simulação**. Nenhum comando é enviado ao CLP, ao robô ou à planta física.
+| Origem | Campo da peça | Qualidade | Lote / hora |
+| --- | --- | --- | --- |
+| Agente da bancada / `contrato-global.ts` | `esteira.pecaAtual` (tag RFID) | `esteira.qualidade` (se existir) | `timestamp` |
+| Simulador `mock_server_smart40.js` | `ultimaPecaLida.idPeca` | `qualidadeSuperficie` | `codigoLote` / `timestampLeitura` |
+| Contrato v0.1 (barramento) | `traceability.piece-scanned` → `pieceId` | `quality` | `lotId` / `scannedAt` |
+
+* **Prioridade:** `esteira.pecaAtual` (RFID real) e, se vazio, `ultimaPecaLida`
+* **Resultado:** sempre pela regra dos 80%. Sem qualidade, usa o `statusInspecao` que vier; sem nenhum dos dois, **PENDENTE**
+* **Destino** (regra derivada): APROVADA → Expedição, REJEITADA → Refugo
+* **Tempo de ciclo:** intervalo entre a peça e a anterior
+* **Publica no barramento** (se o Shell passar `bus`): `traceability.piece-scanned` a cada leitura simulada
+
+### Proposta para o contrato v1.1 (levar ao Grupo 1)
+
+O `contrato-global.ts` só tem `esteira.pecaAtual: string | null`, sem qualidade. Com a bancada real, todas as peças ficariam **PENDENTE**. Sugestão de campo opcional (não quebra ninguém):
+
+```ts
+esteira: { motorLigado: boolean; pecaAtual: string | null; qualidadePeca?: number | null; lote?: string | null };
+```
+
+O G4 já lê `esteira.qualidadePeca`/`esteira.qualidade` e `esteira.lote` se forem adicionados.
 
 ---
 
-## 🛠️ Tecnologias Utilizadas
+## 🧭 Arquitetura
 
-* **React 19**
-* **Vite**
-* **Module Federation** (`@module-federation/vite`)
-* **CSS puro**, escopado em `.g4` para não afetar o Shell
+```mermaid
+flowchart LR
+  A[Agente da bancada<br/>ou mock_server_smart40.js] -- WebSocket + token --> S[App Shell - Grupo 1]
+  S -- "window: smart40:telemetria" --> G4[Traceability.jsx]
+  S -. "bus (opcional)" .-> G4
+  G4 --> H[useTraceability]
+  H --> E[events.js<br/>extrai peça + regra 80%]
+  H --> R[history.js<br/>dedup, ordenação, ciclo, CSV]
+  H --> L[(localStorage)]
+  G4 --> C1[StatsBar] & C2[InspectionIndicator] & C3[ManualForm] & C4[HistoryTable]
+```
 
 ---
 
-## 🌐 Como Rodar o Projeto
+## 🛠️ Tecnologias
 
-Requisito: **Node.js 20.19+**
+React 19 • Vite 8 • Module Federation (`@module-federation/vite`) • Vitest + Testing Library • CSS escopado em `.g4`
+
+---
+
+## 🌐 Como rodar
+
+Requisito: **Node.js 20.19+** (ou abrir no **Codespaces**, que já vem pronto)
 
 ```bash
 npm install
-npm run dev
+npm run mock        # terminal 1: simulador do professor em ws://localhost:8080
+npm run dev         # terminal 2: módulo em http://localhost:8083
 ```
 
-> 🔗 http://localhost:8083
+Para o módulo sozinho receber a telemetria, abra:
 
-Para testar a telemetria sem a máquina, cole no console do navegador:
+```
+http://localhost:8083/?ws=ws://localhost:8080?token=aluno-token-grupo4
+```
+
+ou copie `.env.example` para `.env`. Essa conexão existe **só no modo standalone** (`main.jsx`); dentro do Shell quem conecta é o Grupo 1.
+
+Teste rápido pelo console do navegador:
 
 ```js
 window.dispatchEvent(new CustomEvent('smart40:telemetria', {
-  detail: {
-    timestamp: new Date().toISOString(),
-    esteira: { motorLigado: true, pecaAtual: 'PECA-8831', qualidade: 92 },
-  },
+  detail: { timestamp: new Date().toISOString(), esteira: { motorLigado: true, pecaAtual: 'PECA-8831', qualidade: 92 } },
 }));
 ```
 
+### Testes
+
+```bash
+npm test
+```
+
+Cobrem a regra dos 80%, os três formatos de telemetria, duplicatas, ordenação, tempo de ciclo, CSV, STALE, alerta de emergência e a publicação no barramento.
+
 ---
 
-## 🧩 Integração com o App Shell
+## 🧩 Integração com o App Shell (Grupo 1)
 
-No Vite do host:
+No `vite.config` do host:
 
 ```js
 remotes: {
   smart40_g4: {
     type: 'module',
     name: 'smart40_g4',
-    entry: 'http://localhost:8083/remoteEntry.js',
+    entry: 'https://rastreabilidade-qrcode.vercel.app/remoteEntry.js', // local: http://localhost:8083/remoteEntry.js
   },
 },
-shared: {
-  react: { singleton: true },
-  'react-dom': { singleton: true },
-},
+shared: { react: { singleton: true }, 'react-dom': { singleton: true } },
 ```
 
 Uso no Shell:
@@ -92,20 +136,35 @@ Uso no Shell:
 ```jsx
 const Traceability = lazy(() => import('smart40_g4/Traceability'));
 
-<Traceability bus={bus} />
+<Traceability bus={bus} />   // bus e persist são opcionais
 ```
 
-`bus` é opcional: `{ subscribe(handler) => unsubscribe, publish(event) }`. Sem ele, o módulo roda sozinho.
+* `bus`: `{ subscribe(handler) => unsubscribe, publish(event) }`
+* `persist` (padrão `true`): salva o histórico no navegador
 
 ---
 
-## ☁️ Deploy
+## ☁️ Deploy (Vercel + GitHub Actions)
 
-Hospedado na **Vercel** (o `vercel.json` libera CORS para o `remoteEntry.js`). Em produção, o `entry` do host é:
+O workflow `.github/workflows/deploy-vercel.yml` roda **testes + build** e publica na Vercel a cada `git push` na `main`. Cadastre em *Settings → Secrets and variables → Actions*:
 
-```
-https://rastreabilidade-qrcode.vercel.app/remoteEntry.js
-```
+* `VERCEL_TOKEN`, `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`
+
+O `vercel.json` libera CORS para o Shell carregar o `remoteEntry.js`.
+
+---
+
+## ✅ Aceite do G4 (Sprint 1 e 2)
+
+| Critério | Onde |
+| --- | --- |
+| Nova linha quando o ID muda; sem duplicata seguida | `history.js` → `appendScan` |
+| Verde ≥ 80%, vermelha < 80% | `events.js` → `resultFromQuality` |
+| Ordenação por data/hora | `history.js` |
+| REJEITADA com motivo | `events.js` → `reasonFor` |
+| Não abre WebSocket próprio dentro do Shell; remove listener no unmount | `useTraceability.js` |
+| Payload inválido não trava o Shell | `try/catch` + testes |
+| Queda de conexão mostra STALE | `useTraceability.js` |
 
 ---
 
@@ -113,28 +172,30 @@ https://rastreabilidade-qrcode.vercel.app/remoteEntry.js
 
 ```
 rastreabilidade-qrcode/
+├── .devcontainer/devcontainer.json   # Codespaces (portas 8080 e 8083)
+├── .github/workflows/deploy-vercel.yml
+├── mock/mock_server_smart40.cjs      # simulador do professor (npm run mock)
 ├── src/
-│   ├── Traceability.jsx        # componente exposto ao Shell
-│   ├── components/             # ManualForm, HistoryTable, InspectionIndicator, StatusBadge
+│   ├── Traceability.jsx              # componente exposto ao Shell
+│   ├── components/                   # StatsBar, InspectionIndicator, ManualForm, HistoryTable, StatusBadge
 │   ├── hooks/useTraceability.js
-│   ├── bus.js                  # barramento local (modo standalone)
-│   ├── events.js               # leitura da telemetria, regra de qualidade e eventos
-│   ├── contract/               # contrato-smart40-v0_1.ts
-│   ├── traceability.css
-│   └── main.jsx                # entrada standalone
+│   ├── events.js                     # leitura da telemetria, regra de qualidade
+│   ├── history.js                    # histórico (funções puras)
+│   ├── bus.js                        # barramento local (standalone)
+│   ├── contract/                     # contrato v0.1 e contrato-global (Sprint 2)
+│   ├── dev/standaloneTelemetry.js    # só para rodar fora do Shell
+│   └── main.jsx
+├── tests/
 ├── vercel.json
-├── vite.config.js
-└── index.html
+└── vite.config.js
 ```
 
 ---
 
 ## 🎓 Contexto Acadêmico
 
-Projeto em equipe da **Estação SMART 4.0**, dividido em módulos por grupo (App Shell, IHM, Robô UR, Rastreabilidade e Expedição). Este repositório é o módulo do **Grupo 4**.
+Projeto em equipe da **Estação SMART 4.0** (Frameworks Front-End, SENAI), dividido em módulos por grupo: App Shell, IHM, Robô UR, Rastreabilidade e Expedição. Este repositório é o módulo do **Grupo 4**.
 
----
+## 🚀 Status
 
-## 🚀 Status do Projeto
-
-🟡 Em desenvolvimento
+🟢 Sprint 2 — pronto para integração com o App Shell
