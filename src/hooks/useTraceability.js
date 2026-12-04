@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { createLocalBus } from '../bus.js';
+import { createSmart40Bus } from '../bus.js';
 import { buildScanEvent, extractPiece, machineAlertFrom } from '../events.js';
 import { appendScan, emptyHistory, loadHistory, saveHistory } from '../history.js';
 
@@ -7,16 +7,17 @@ import { appendScan, emptyHistory, loadHistory, saveHistory } from '../history.j
 export const STALE_MS = 3000;
 const MACHINE_ALERTS = ['ALARM', 'SAFETY_FAULT', 'EMERGENCY'];
 
-// Ouve o evento global `smart40:telemetria` (tag RFID em esteira.pecaAtual ou ultimaPecaLida)
-// e o barramento opcional do Shell. O módulo nunca abre WebSocket próprio.
+// Ouve o bus do App Shell (@ffe-senai/smart40: piece-scanned, machine.telemetry, connection.state)
+// e, no modo standalone, `smart40:telemetria` (simulador ou endpoint do G2).
+// O módulo nunca abre WebSocket próprio dentro do Shell.
 export function useTraceability(externalBus, { persist = true } = {}) {
-  const localBus = useMemo(() => createLocalBus(), []);
-  const bus = externalBus ?? localBus;
+  const smart40Bus = useMemo(() => createSmart40Bus(), []);
+  const bus = externalBus ?? smart40Bus;
 
   const [history, setHistory] = useState(() => (persist ? loadHistory() : emptyHistory()));
   const historyRef = useRef(history);
   const [busConnection, setBusConnection] = useState(null);
-  const [busMachineAlert, setBusMachineAlert] = useState(null);
+  const [stationAlerts, setStationAlerts] = useState({});
   const [telemetryAlert, setTelemetryAlert] = useState(null);
   const [lastTelemetryAt, setLastTelemetryAt] = useState(null);
   const [now, setNow] = useState(() => Date.now());
@@ -47,14 +48,14 @@ export function useTraceability(externalBus, { persist = true } = {}) {
             setBusConnection(event.data);
             break;
           case 'machine.telemetry': {
+            // Contrato 0.2.0: uma telemetria por estação (data.station). Guarda o alerta de cada uma.
             const m = event.data ?? {};
-            setBusMachineAlert(
-              m.emergencyActive
-                ? 'PARADA DE EMERGÊNCIA ATIVADA'
-                : MACHINE_ALERTS.includes(m.status)
-                  ? `Máquina em ${m.status}`
-                  : null,
-            );
+            const station = m.station ?? 'maquina';
+            const alert = m.emergencyActive || m.status === 'EMERGENCY'
+              ? 'EMERGENCY'
+              : MACHINE_ALERTS.includes(m.status) ? m.status : null;
+            setLastTelemetryAt(Date.now());
+            setStationAlerts((prev) => (prev[station] === alert ? prev : { ...prev, [station]: alert }));
             break;
           }
           default:
@@ -113,10 +114,22 @@ export function useTraceability(externalBus, { persist = true } = {}) {
 
   return {
     scans: history.scans,
+    machineAlert: busMachineAlertFrom(stationAlerts) ?? telemetryAlert,
     connection,
     lastTelemetryAt,
-    machineAlert: busMachineAlert ?? telemetryAlert,
     register,
     clear,
   };
+}
+
+// Junta os alertas das estações num texto só (emergência tem prioridade).
+export function busMachineAlertFrom(stationAlerts) {
+  const entries = Object.entries(stationAlerts).filter(([, a]) => a);
+  if (!entries.length) return null;
+  const nome = (s) => (s === 'maquina' ? null : s);
+  const emerg = entries.filter(([, a]) => a === 'EMERGENCY').map(([s]) => nome(s)).filter(Boolean);
+  if (entries.some(([, a]) => a === 'EMERGENCY')) {
+    return emerg.length ? `PARADA DE EMERGÊNCIA ATIVADA (${emerg.join(', ')})` : 'PARADA DE EMERGÊNCIA ATIVADA';
+  }
+  return entries.map(([s, a]) => (nome(s) ? `${s}: ${a}` : `Máquina em ${a}`)).join(' • ');
 }
