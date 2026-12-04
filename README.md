@@ -44,7 +44,7 @@ O módulo aceita os três formatos que existem no projeto:
 * **Resultado:** sempre pela regra dos 80%. Sem qualidade, usa o `statusInspecao` que vier; sem nenhum dos dois, **PENDENTE**
 * **Destino** (regra derivada): APROVADA → Expedição, REJEITADA → Refugo
 * **Tempo de ciclo:** intervalo entre a peça e a anterior
-* **Publica no barramento** (se o Shell passar `bus`): `traceability.piece-scanned` a cada leitura simulada
+* **Publica no bus do App Shell** (`@ffe-senai/smart40`): `traceability.piece-scanned` a cada leitura simulada
 
 ### Proposta para o contrato v1.1 (levar ao Grupo 1)
 
@@ -116,31 +116,39 @@ Cobrem a regra dos 80%, os três formatos de telemetria, duplicatas, ordenação
 
 ---
 
-## 🧩 Integração com o App Shell (Grupo 1)
+## 🧩 Integração com o App Shell (guia v0.10)
 
-No `vite.config` do host:
+O G4 segue o padrão do repositório `ffe-senai/estacao-smart`: a pasta do submódulo é `rastreabilidade/` e a variável é `G4_ENTRY`.
 
-```js
-remotes: {
-  smart40_g4: {
-    type: 'module',
-    name: 'smart40_g4',
-    entry: 'https://rastreabilidade-qrcode.vercel.app/remoteEntry.js', // local: http://localhost:8083/remoteEntry.js
-  },
-},
-shared: { react: { singleton: true }, 'react-dom': { singleton: true } },
+| Regra do guia | No G4 |
+| --- | --- |
+| `name: "smart40"` e expose `"."` | `vite.config.js` → `./src/ModuleBridge.jsx` |
+| `bridge-react/v19` | `createBridgeComponent({ rootComponent: Traceability })` |
+| Sem `shared` | O G4 roda com o próprio React, isolado pelo bridge |
+| `base: "./"` | Assets carregam do domínio do módulo |
+| Scripts `check` e `build` | `check` = `tsc` + ESLint; `build` gera `dist/remoteEntry.js` |
+
+**Rodar dentro do App Shell (local):**
+
+```bash
+# no G4
+npm run build && npm run preview          # http://localhost:8083/remoteEntry.js
+# no app-shell/.env
+G4_ENTRY="http://localhost:8083/remoteEntry.js"
 ```
 
-Uso no Shell:
+**Eventos (bus `@ffe-senai/smart40`, `window` CustomEvent `smart40:<type>`):**
 
-```jsx
-const Traceability = lazy(() => import('smart40_g4/Traceability'));
+| Evento | O que o G4 faz |
+| --- | --- |
+| `traceability.piece-scanned` (ouve) | Registra a peça no histórico |
+| `machine.telemetry` (ouve) | Alerta de emergência/alarme por estação (`station`) e "Recebendo telemetria" |
+| `connection.state` (ouve) | Mostra o estado da conexão do Shell com o broker |
+| `traceability.piece-scanned` (publica) | A cada leitura do formulário "Simular leitura RFID" |
 
-<Traceability bus={bus} />   // bus e persist são opcionais
-```
+Para testar sem bancada, abra a janela **Dev Tools** do App Shell e dispare os cenários.
 
-* `bus`: `{ subscribe(handler) => unsubscribe, publish(event) }`
-* `persist` (padrão `true`): salva o histórico no navegador
+Props opcionais (para testes): `bus` (`{ subscribe, publish }`) e `persist` (padrão `true`, salva o histórico no navegador).
 
 ---
 
@@ -181,7 +189,8 @@ rastreabilidade-qrcode/
 │   ├── hooks/useTraceability.js
 │   ├── events.js                     # leitura da telemetria, regra de qualidade
 │   ├── history.js                    # histórico (funções puras)
-│   ├── bus.js                        # barramento local (standalone)
+│   ├── bus.js                        # adaptador do bus @ffe-senai/smart40
+│   ├── ModuleBridge.jsx              # expose "." do Module Federation
 │   ├── contract/                     # contrato v0.1 e contrato-global (Sprint 2)
 │   ├── dev/standaloneTelemetry.js    # só para rodar fora do Shell
 │   └── main.jsx
